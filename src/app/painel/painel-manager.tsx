@@ -496,16 +496,17 @@ export function PainelManager({
       </div>
 
       {financialMonthStartDay !== null && (
-        <div className="text-xs text-muted">
+        <div className="text-sm">
           {!showMonthSettings ? (
             <button
               type="button"
               onClick={() => setShowMonthSettings(true)}
-              className="underline decoration-dotted"
+              className="min-h-11 rounded-lg border border-border-strong bg-card px-3 text-sm text-ink hover:bg-accent-light"
             >
+              📅{" "}
               {financialMonthStartDay === 1
-                ? "Mês financeiro = mês de calendário · ajustar"
-                : `Mês financeiro: ${formatDDMM(financialMonthWindow(month, financialMonthStartDay).start)} até ${formatDDMM(financialMonthWindow(month, financialMonthStartDay).end)} · ajustar`}
+                ? "Mês financeiro = mês de calendário (ajustar)"
+                : `Mês financeiro: ${formatDDMM(financialMonthWindow(month, financialMonthStartDay).start)} até ${formatDDMM(financialMonthWindow(month, financialMonthStartDay).end)} (ajustar)`}
             </button>
           ) : (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border-strong bg-card px-3 py-2">
