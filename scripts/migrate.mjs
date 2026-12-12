@@ -38,6 +38,8 @@ const files = [
   "db/010_gap_warnings.sql",
   "db/011_entry_splits.sql",
   "db/012_dashboard_filters.sql",
+  "db/013_duplicate_dismissals.sql",
+  "db/014_financial_month.sql",
 ];
 
 async function tableExists(client, name) {
