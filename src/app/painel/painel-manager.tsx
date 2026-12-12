@@ -223,8 +223,14 @@ export function PainelManager({
 
   useEffect(() => {
     fetch("/api/households/financial-month")
-      .then((r) => r.json())
-      .then((d) => setFinancialMonthStartDay(d.startDay ?? 1));
+      .then(async (r) => {
+        const data = await r.json().catch(() => null);
+        if (!r.ok || !data) {
+          throw new Error(data?.error ?? `Falha ao carregar mês financeiro (HTTP ${r.status}).`);
+        }
+        setFinancialMonthStartDay(data.startDay ?? 1);
+      })
+      .catch((err) => setStartDayError(err instanceof Error ? err.message : String(err)));
   }, []);
 
   async function changeFinancialMonthStartDate(newDateStr: string) {
@@ -494,6 +500,12 @@ export function PainelManager({
           </select>
         )}
       </div>
+
+      {financialMonthStartDay === null && startDayError && (
+        <div className="rounded-lg border border-rust bg-rust-light px-4 py-2 text-sm text-rust">
+          Não foi possível carregar o mês financeiro: {startDayError}
+        </div>
+      )}
 
       {financialMonthStartDay !== null && (
         <div className="text-sm">
