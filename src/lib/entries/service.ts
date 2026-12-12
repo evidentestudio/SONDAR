@@ -1,7 +1,8 @@
 import { dbForHousehold } from "@/lib/db";
-import { monthToDbDate, nextMonthKey } from "@/lib/date";
+import { monthToDbDate } from "@/lib/date";
 import { ensureAwaitingReviewCategory, isLeafCategory } from "@/lib/categories/service";
 import { getLedgerById } from "@/lib/ledgers/service";
+import { getFinancialMonthStartDay } from "@/lib/households/service";
 import { normalizeStr, fuzzyMatch } from "@/lib/text/normalize";
 
 export type EntryType = "expense" | "income";
@@ -45,10 +46,10 @@ export async function listEntries(
   filters?: { paymentSourceId?: string },
 ): Promise<EntryRow[]> {
   const ledgerIds = Array.isArray(ledgerId) ? ledgerId : [ledgerId];
-  const monthStart = monthToDbDate(monthKey);
-  const monthEnd = monthToDbDate(nextMonthKey(monthKey));
+  const monthDate = monthToDbDate(monthKey);
+  const startDay = await getFinancialMonthStartDay(householdId);
 
-  const values: unknown[] = [householdId, ledgerIds, monthStart, monthEnd];
+  const values: unknown[] = [householdId, ledgerIds, monthDate, startDay];
   let paymentSourceClause = "";
   if (filters?.paymentSourceId) {
     values.push(filters.paymentSourceId);
@@ -69,7 +70,12 @@ export async function listEntries(
      LEFT JOIN payment_sources ps ON ps.id = e.payment_source_id
      LEFT JOIN installment_plans ip ON ip.id = e.installment_plan_id
      WHERE e.household_id = $1 AND e.ledger_id = ANY($2::uuid[]) AND e.deleted_at IS NULL
-       AND e.entry_date >= $3::date AND e.entry_date < $4::date
+       AND (
+         CASE
+           WHEN e.installment_plan_id IS NOT NULL THEN installment_entry_month(ip.anchor_month, e.installment_number)
+           ELSE financial_month_key(e.entry_date, $4::int)
+         END
+       ) = $3::date
        ${paymentSourceClause}
      ORDER BY e.entry_date DESC, e.created_at DESC`,
     values,

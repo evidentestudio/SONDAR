@@ -479,3 +479,54 @@ o gatilho de quando revisitar.
     exclusão de parcelas da mesma compra e o "ignorar" persistente —
     dependem de banco, não puderam rodar neste sandbox (mesma limitação
     de sempre).
+- 🟡 **Mês financeiro configurável** (2026-12-12) — bug relatado pelo
+  usuário: compras de 1/dez foram lançadas em "Dezembro" mesmo com o
+  usuário ainda na tela de novembro, porque o Sondar sempre bucketizava
+  por mês de calendário puro a partir de `entry_date`. O mês financeiro
+  do usuário é ajustado pela data de fechamento do cartão, não coincide
+  com o mês de calendário. Pedido explícito do usuário sobre onde/como:
+  "o Topo do painel ter a opção para eu colocar data de início e fim do
+  mês financeiro" — controle fica em `/painel`, um link recolhido
+  ("Mês financeiro: DD/MM até DD/MM · ajustar") que abre um campo de
+  data pra "Início"; o "Fim" é só texto calculado (a janela sempre tem a
+  duração de um mês de calendário, só deslocada).
+  - **Fórmula** (mesma nos dois lados, documentada em
+    `db/014_financial_month.sql` e `src/lib/date.ts`): pra lançamento
+    normal, `mês financeiro = date_trunc('month', entry_date - (dia_início - 1))`
+    — calculado na hora da consulta, nunca gravado por lançamento, então
+    mudar o dia de início reclassifica o histórico inteiro
+    automaticamente, sem backfill. Com dia de início = 1 (padrão),
+    equivale exatamente ao mês de calendário — zero mudança de
+    comportamento até alguém configurar um dia diferente.
+  - **Parcelas de parcelamento ficam de fora da regra, por exigência
+    explícita do usuário**: continuam 100% sequenciais
+    (`anchor_month + (número_da_parcela - 1)`, `installment_entry_month`
+    em `db/014_financial_month.sql`), nunca usam `entry_date` nem o dia
+    de início configurado. A lógica de geração/avanço de parcelas em
+    `src/lib/installment-plans/service.ts` já era assim desde antes —
+    não precisou de nenhuma mudança.
+  - **Escopo**: um único ajuste por household (não por orçamento/ledger)
+    — decisão minha, não confirmada explicitamente com o usuário (ele
+    falou em "meu mês financeiro", no singular). Fácil de revisitar se
+    algum dia precisar ser por orçamento.
+  - Dia de início limitado a 1-28 (evita ambiguidade em fevereiro/meses
+    curtos).
+  - Views `month_totals`/`payment_source_month_summary` reescritas
+    (`CREATE OR REPLACE VIEW`, mesma coluna `month` de saída — zero
+    mudança em `getMonthTotals`/`getPaymentSourceTotals`); `listEntries`,
+    `getCategoryMonthSummary` e `findGapWarnings` atualizados pra usar a
+    mesma fórmula via SQL. Avisos de lacuna (`findGapWarnings`)
+    deliberadamente não têm o desvio de parcelamento — só disparam pra
+    formas marcadas `leaves_no_paper_trail` (dinheiro/Pix), que
+    estruturalmente nunca têm parcelamento.
+  - **Nova tabela**: nenhuma — só uma coluna nova,
+    `households.financial_month_start_day` (default 1).
+  - **Nova migração `db/014_financial_month.sql`, AINDA NÃO APLICADA EM
+    PRODUÇÃO** — precisa rodar manualmente no Neon antes do próximo
+    deploy valer pra essa funcionalidade (mesmo fluxo manual de sempre).
+  - Testes puros em `tests/date.test.ts` cobrindo a fórmula de
+    deslocamento de mês e de janela de datas (incluindo virada de ano),
+    sem dependência de banco — já passam no sandbox. A parte com banco
+    (`listEntries`/`getCategoryMonthSummary`/`findGapWarnings`
+    reclassificando por dia de início) ainda não tem teste automatizado
+    dedicado — fica pendente.

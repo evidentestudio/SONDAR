@@ -1,5 +1,6 @@
 import { dbForHousehold } from "@/lib/db";
-import { monthToDbDate, nextMonthKey } from "@/lib/date";
+import { monthToDbDate } from "@/lib/date";
+import { getFinancialMonthStartDay } from "@/lib/households/service";
 import type { CategoryType } from "@/lib/categories/service";
 
 type SummaryRow = {
@@ -41,8 +42,8 @@ export async function getCategoryMonthSummary(
   ledgerId: string,
   monthKey: string,
 ): Promise<CategorySummaryNode[]> {
-  const monthStart = monthToDbDate(monthKey);
-  const monthEnd = monthToDbDate(nextMonthKey(monthKey));
+  const monthDate = monthToDbDate(monthKey);
+  const startDay = await getFinancialMonthStartDay(householdId);
 
   const { rows } = await dbForHousehold<SummaryRow>(
     householdId,
@@ -51,16 +52,22 @@ export async function getCategoryMonthSummary(
        e.gasto, b.amount AS orcado
      FROM categories c
      LEFT JOIN (
-       SELECT category_id, SUM(amount) AS gasto
-       FROM financial_entries
-       WHERE household_id = $1 AND ledger_id = $2 AND entry_type = 'expense' AND deleted_at IS NULL
-         AND entry_date >= $3::date AND entry_date < $4::date
-       GROUP BY category_id
+       SELECT fe.category_id, SUM(fe.amount) AS gasto
+       FROM financial_entries fe
+       LEFT JOIN installment_plans ip ON ip.id = fe.installment_plan_id
+       WHERE fe.household_id = $1 AND fe.ledger_id = $2 AND fe.entry_type = 'expense' AND fe.deleted_at IS NULL
+         AND (
+           CASE
+             WHEN fe.installment_plan_id IS NOT NULL THEN installment_entry_month(ip.anchor_month, fe.installment_number)
+             ELSE financial_month_key(fe.entry_date, $4::int)
+           END
+         ) = $3::date
+       GROUP BY fe.category_id
      ) e ON e.category_id = c.id
      LEFT JOIN budgets b ON b.category_id = c.id AND b.month = $3::date
      WHERE c.household_id = $1 AND c.ledger_id = $2 AND c.deleted_at IS NULL
      ORDER BY lower(immutable_unaccent(c.name)) ASC`,
-    [householdId, ledgerId, monthStart, monthEnd],
+    [householdId, ledgerId, monthDate, startDay],
   );
 
   type WorkingNode = Omit<CategorySummaryNode, "children"> & {

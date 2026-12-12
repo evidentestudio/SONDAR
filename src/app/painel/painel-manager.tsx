@@ -5,11 +5,16 @@ import type { CategorySummaryNode } from "@/lib/budget-summary/service";
 import type { EntryRow } from "@/lib/entries/service";
 import type { LedgerRow } from "@/lib/ledgers/service";
 import type { DashboardFilterRow } from "@/lib/dashboard-filters/service";
-import { formatMonthLabel, nextMonthKey, previousMonthKey } from "@/lib/date";
+import { financialMonthWindow, formatMonthLabel, nextMonthKey, previousMonthKey } from "@/lib/date";
 import { formatBRL, parseBRLAmount } from "@/lib/format";
 import type { RedistributionObjective, RedistributionPlan } from "@/lib/radar/redistribution";
 
 type RadarDiagnosisResult = { diagnosis: string; tips: string[]; patterns: string[] };
+
+function formatDDMM(isoDate: string): string {
+  const [, month, day] = isoDate.slice(0, 10).split("-");
+  return `${day}/${month}`;
+}
 
 type PanelRow = {
   key: string;
@@ -205,6 +210,47 @@ export function PainelManager({
   const [redistPlan, setRedistPlan] = useState<RedistributionPlan | null>(null);
   const [redistLoading, setRedistLoading] = useState(false);
   const [redistApplying, setRedistApplying] = useState(false);
+
+  // Mês financeiro configurável (pedido fora do roteiro, 2026-12-12): quando
+  // o mês do usuário não coincide com o calendário (ajustado pela data de
+  // fechamento do cartão), esse dia (1-28) desloca a janela usada em todo
+  // cálculo de "mês" — ver db/014_financial_month.sql. null = ainda
+  // carregando; 1 = comportamento de sempre (mês de calendário puro).
+  const [financialMonthStartDay, setFinancialMonthStartDay] = useState<number | null>(null);
+  const [showMonthSettings, setShowMonthSettings] = useState(false);
+  const [savingStartDay, setSavingStartDay] = useState(false);
+  const [startDayError, setStartDayError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/households/financial-month")
+      .then((r) => r.json())
+      .then((d) => setFinancialMonthStartDay(d.startDay ?? 1));
+  }, []);
+
+  async function changeFinancialMonthStartDate(newDateStr: string) {
+    const day = Number(newDateStr.slice(8, 10));
+    if (!Number.isInteger(day) || day < 1 || day > 28) {
+      setStartDayError("Escolha um dia entre 1 e 28 (evita ambiguidade com meses curtos).");
+      return;
+    }
+    setStartDayError(null);
+    setSavingStartDay(true);
+    const res = await fetch("/api/households/financial-month", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ startDay: day }),
+    });
+    setSavingStartDay(false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setStartDayError(data.error ?? "Não foi possível salvar.");
+      return;
+    }
+    setFinancialMonthStartDay(day);
+    // A janela de datas de TODOS os meses muda — recarrega os dados do mês
+    // aberto agora pra refletir a reclassificação imediatamente.
+    await Promise.all([loadSummary(month, ledgerId), loadEntries(month, ledgerId)]);
+  }
 
   const topRows = buildPanelRows(categories);
   const filterableRows = collectFilterableRows(topRows);
@@ -448,6 +494,47 @@ export function PainelManager({
           </select>
         )}
       </div>
+
+      {financialMonthStartDay !== null && (
+        <div className="text-xs text-muted">
+          {!showMonthSettings ? (
+            <button
+              type="button"
+              onClick={() => setShowMonthSettings(true)}
+              className="underline decoration-dotted"
+            >
+              {financialMonthStartDay === 1
+                ? "Mês financeiro = mês de calendário · ajustar"
+                : `Mês financeiro: ${formatDDMM(financialMonthWindow(month, financialMonthStartDay).start)} até ${formatDDMM(financialMonthWindow(month, financialMonthStartDay).end)} · ajustar`}
+            </button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border-strong bg-card px-3 py-2">
+              <label className="flex flex-col gap-0.5">
+                Início do mês financeiro
+                <input
+                  type="date"
+                  defaultValue={financialMonthWindow(month, financialMonthStartDay).start}
+                  onChange={(e) => changeFinancialMonthStartDate(e.target.value)}
+                  className="min-h-9 rounded border border-border-strong px-2 text-sm text-ink"
+                />
+              </label>
+              <span>
+                até {formatDDMM(financialMonthWindow(month, financialMonthStartDay).end)} (calculado
+                automaticamente)
+              </span>
+              {savingStartDay && <span>Salvando...</span>}
+              {startDayError && <span className="text-rust">{startDayError}</span>}
+              <button
+                type="button"
+                onClick={() => setShowMonthSettings(false)}
+                className="underline decoration-dotted"
+              >
+                Fechar
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-rust bg-rust-light px-4 py-2 text-sm text-rust">{error}</div>

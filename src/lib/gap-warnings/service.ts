@@ -1,5 +1,6 @@
 import { dbForHousehold } from "@/lib/db";
-import { addMonthsToKey, isValidMonthKey, monthToDbDate, nextMonthKey } from "@/lib/date";
+import { addMonthsToKey, financialMonthWindow, isValidMonthKey, monthToDbDate, nextMonthKey } from "@/lib/date";
+import { getFinancialMonthStartDay } from "@/lib/households/service";
 
 export type GapWarning = {
   categoryId: string;
@@ -27,9 +28,14 @@ export async function findGapWarnings(
 ): Promise<GapWarning[]> {
   if (!isValidMonthKey(monthKey)) return [];
 
+  const startDay = await getFinancialMonthStartDay(householdId);
   const priorMonthKeys = [1, 2, 3].map((n) => addMonthsToKey(monthKey, -n));
-  const rangeStart = monthToDbDate(priorMonthKeys[2]);
-  const rangeEnd = monthToDbDate(nextMonthKey(monthKey));
+  // Janela larga o bastante pra cobrir os 4 meses financeiros envolvidos
+  // mesmo com um dia de início deslocado — a classificação exata de cada
+  // linha em "qual mês financeiro" é feita no SELECT/GROUP BY abaixo, isso
+  // aqui só evita puxar o banco inteiro.
+  const rangeStart = financialMonthWindow(priorMonthKeys[2], startDay).start;
+  const rangeEnd = financialMonthWindow(nextMonthKey(monthKey), startDay).start;
 
   const { rows } = await dbForHousehold<{
     category_id: string;
@@ -40,7 +46,7 @@ export async function findGapWarnings(
   }>(
     householdId,
     `SELECT c.id AS category_id, c.name AS category_name,
-            date_trunc('month', e.entry_date::timestamp)::date AS month_start,
+            financial_month_key(e.entry_date, $5::int) AS month_start,
             COUNT(*)::int AS entry_count, SUM(e.amount) AS entry_total
      FROM financial_entries e
      JOIN categories c ON c.id = e.category_id
@@ -49,8 +55,8 @@ export async function findGapWarnings(
        AND ps.leaves_no_paper_trail = true
        AND c.gap_alerts_silenced_at IS NULL
        AND e.entry_date >= $3::date AND e.entry_date < $4::date
-     GROUP BY c.id, c.name, date_trunc('month', e.entry_date::timestamp)`,
-    [householdId, ledgerId, rangeStart, rangeEnd],
+     GROUP BY c.id, c.name, financial_month_key(e.entry_date, $5::int)`,
+    [householdId, ledgerId, rangeStart, rangeEnd, startDay],
   );
 
   const byCategory = new Map<

@@ -3,13 +3,14 @@ import Link from "next/link";
 import { getSession } from "@/lib/auth/current";
 import { LogoutButton } from "./logout-button";
 import { MonthView } from "./month-view";
-import { currentMonthKey } from "@/lib/date";
+import { currentFinancialMonthKey } from "@/lib/date";
 import { getCategoryMonthSummary, getMonthTotals, getPaymentSourceTotals } from "@/lib/budget-summary/service";
 import { listEntries } from "@/lib/entries/service";
 import { listPaymentSources } from "@/lib/payment-sources/service";
 import { ensureDefaultLedger, listLedgers } from "@/lib/ledgers/service";
 import { findGapWarnings } from "@/lib/gap-warnings/service";
 import { listEntriesForReview } from "@/lib/entries/service";
+import { getFinancialMonthStartDay } from "@/lib/households/service";
 
 export default async function Home() {
   const session = await getSession();
@@ -17,7 +18,8 @@ export default async function Home() {
     redirect("/login");
   }
 
-  const month = currentMonthKey();
+  const startDay = await getFinancialMonthStartDay(session.householdId);
+  const month = currentFinancialMonthKey(startDay);
   const defaultLedgerId = await ensureDefaultLedger(session.householdId);
   const [ledgers, categories, totals, paymentSourceTotals, entries, paymentSources, gapWarnings, reviewQueue] =
     await Promise.all([

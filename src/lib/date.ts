@@ -78,3 +78,52 @@ export function formatMonthLabel(monthKey: string): string {
   const month = Number(monthKey.slice(5, 7));
   return `${MONTH_NAMES_PT[month - 1]} de ${year}`;
 }
+
+/**
+ * Mês financeiro configurável (households.financial_month_start_day, 1-28,
+ * default 1) — pedido do usuário: seu mês financeiro não coincide com o mês
+ * de calendário (ajusta pela data de fechamento do cartão). Em vez de gravar
+ * um "mês" por lançamento, tudo é recalculado a partir da entry_date real —
+ * mudar o dia de início reclassifica o histórico inteiro automaticamente, sem
+ * backfill. Mesma fórmula do lado do banco (financial_month_key em
+ * db/014_financial_month.sql) — as duas precisam concordar sempre.
+ *
+ * NÃO se aplica a parcelas de parcelamento: essas usam sempre
+ * anchor_month + (installment_number - 1), sequencial, nunca a data real de
+ * lançamento (ver installment_entry_month, mesma migração) — tratado só no
+ * SQL das consultas, essas funções JS aqui são só pra lançamentos normais e
+ * pra decidir qual mês mostrar por padrão ao abrir a tela.
+ *
+ * Com startDay = 1 todas as funções abaixo são idênticas ao mês de
+ * calendário puro — comportamento de sempre, zero mudança até alguém
+ * configurar um dia diferente.
+ */
+export function financialMonthKeyForDate(dateStr: string, startDay: number): string {
+  const [y, m, d] = dateStr.slice(0, 10).split("-").map(Number);
+  const shifted = new Date(Date.UTC(y, m - 1, d - (startDay - 1)));
+  const year = shifted.getUTCFullYear();
+  const month = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+export function currentFinancialMonthKey(startDay: number): string {
+  const now = new Date();
+  const todayStr = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    now.getUTCDate(),
+  ).padStart(2, "0")}`;
+  return financialMonthKeyForDate(todayStr, startDay);
+}
+
+/** As datas reais (YYYY-MM-DD, `end` inclusivo) que a janela de um mês
+ * financeiro cobre — usado só pra EXIBIR "de DD/MM até DD/MM" na tela, as
+ * consultas usam financial_month_key/installment_entry_month direto no SQL. */
+export function financialMonthWindow(monthKey: string, startDay: number): { start: string; end: string } {
+  if (!isValidMonthKey(monthKey)) throw new Error(`Invalid month key: ${monthKey}`);
+  const year = Number(monthKey.slice(0, 4));
+  const month = Number(monthKey.slice(5, 7));
+  const fmt = (d: Date) =>
+    `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+  const start = new Date(Date.UTC(year, month - 1, startDay));
+  const end = new Date(Date.UTC(year, month, startDay - 1));
+  return { start: fmt(start), end: fmt(end) };
+}

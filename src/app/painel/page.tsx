@@ -1,18 +1,20 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSession } from "@/lib/auth/current";
-import { currentMonthKey } from "@/lib/date";
+import { currentFinancialMonthKey } from "@/lib/date";
 import { getCategoryMonthSummary } from "@/lib/budget-summary/service";
 import { listEntries } from "@/lib/entries/service";
 import { listDashboardFilters } from "@/lib/dashboard-filters/service";
 import { ensureDefaultLedger, listLedgers } from "@/lib/ledgers/service";
+import { getFinancialMonthStartDay } from "@/lib/households/service";
 import { PainelManager } from "./painel-manager";
 
 export default async function PainelPage() {
   const session = await getSession();
   if (!session) redirect("/login");
 
-  const month = currentMonthKey();
+  const startDay = await getFinancialMonthStartDay(session.householdId);
+  const month = currentFinancialMonthKey(startDay);
   const defaultLedgerId = await ensureDefaultLedger(session.householdId);
   const [ledgers, categories, entries, filters] = await Promise.all([
     listLedgers(session.householdId),
